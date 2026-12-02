@@ -1,25 +1,26 @@
-// Sunpatch Garden — boot and the frame loop.
-// One clear job: start the game, keep the canvas the size of its
-// window, forward mouse and keyboard events to input.js, and draw
-// every frame. All rules live in state.js, all drawing in render.js.
+// Sunpatch Garden — boot, game loop and wiring. One clear job: start the
+// canvas at 1280x800, run the frame loop, and connect input to state.
+// A ?shot=planting|watering|harvest|market URL parameter (with ?seed=)
+// jumps straight into a deterministic showcase scene for screenshots.
 
 import { CANVAS_W, CANVAS_H } from './config.js';
 import { newGame } from './state.js';
-import { drawGame } from './render.js';
-import { clickAt, keyDown, moveMouse, restartGame } from './input.js';
+import { render } from './render.js';
+import { attachInput } from './input.js';
 import { applyShot } from './shots.js';
-import { sfx } from './audio.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 const statusEl = document.getElementById('status');
 
-let state = newGame();
+const params = new URLSearchParams(window.location.search);
+const shotName = params.get('shot');
+const seed = Number(params.get('seed') ?? 7) || 7;
 
-// A `?shot=` URL starts straight into a staged scene for screenshots.
-applyShot(state);
+let state = shotName ? applyShot(shotName, seed) : newGame(seed);
+let frame = 0;
 
-function resize() {
+function fitCanvas() {
   const scale = Math.min(window.innerWidth / CANVAS_W, window.innerHeight / CANVAS_H);
   canvas.width = CANVAS_W;
   canvas.height = CANVAS_H;
@@ -27,57 +28,27 @@ function resize() {
   canvas.style.height = `${Math.floor(CANVAS_H * scale)}px`;
 }
 
-// Map a pointer event's client position onto the game's own 1280x800.
-function toGameCoords(event) {
-  const rect = canvas.getBoundingClientRect();
-  return {
-    x: ((event.clientX - rect.left) / rect.width) * CANVAS_W,
-    y: ((event.clientY - rect.top) / rect.height) * CANVAS_H,
-  };
+function announce() {
+  if (!statusEl) return;
+  const season = state.day;
+  statusEl.textContent = state.screen === 'play'
+    ? `Day ${season}, ${state.coins} coins. ${state.message}`
+    : state.screen === 'gameover'
+      ? `Season over. ${state.coins} coins. Press R to play again.`
+      : 'Sunpatch Garden. Click or press Enter to start.';
 }
 
-function playSound(kind) {
-  if (!kind) return;
-  if (kind === 'restart') {
-    state = restartGame();
-    applyShot(state);
-    sfx.click();
-    return;
-  }
-  if (kind === 'win') { sfx.win(); return; }
-  if (kind === 'lose') { sfx.error(); return; }
-  const fn = sfx[kind];
-  if (typeof fn === 'function') fn();
+function loop() {
+  frame++;
+  // Popups float up and fade.
+  for (const p of state.popups) p.life -= 0.01;
+  state.popups = state.popups.filter((p) => p.life > 0);
+  render(ctx, state, frame);
+  requestAnimationFrame(loop);
 }
 
-canvas.addEventListener('pointermove', (event) => {
-  const p = toGameCoords(event);
-  moveMouse(state, p.x, p.y);
-});
-
-canvas.addEventListener('pointerdown', (event) => {
-  const p = toGameCoords(event);
-  playSound(clickAt(state, p.x, p.y));
-});
-
-window.addEventListener('keydown', (event) => {
-  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(event.key)) {
-    event.preventDefault();
-  }
-  playSound(keyDown(state, event.key));
-});
-
-window.addEventListener('resize', resize);
-resize();
-
-let lastStatus = '';
-function frame(t) {
-  drawGame(ctx, state, t);
-  // Keep the screen-reader status line in step with the message.
-  if (state.message !== lastStatus) {
-    lastStatus = state.message;
-    statusEl.textContent = lastStatus;
-  }
-  requestAnimationFrame(frame);
-}
-requestAnimationFrame(frame);
+fitCanvas();
+window.addEventListener('resize', fitCanvas);
+attachInput(canvas, state, announce);
+announce();
+requestAnimationFrame(loop);

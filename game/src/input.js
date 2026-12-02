@@ -1,142 +1,165 @@
-// Sunpatch Garden — mouse and keyboard input.
-// One clear job: turn clicks and keys into calls on the state, using
-// the clickable regions render.js lays out. It never draws or rules.
+// Sunpatch Garden — mouse and keyboard input. One clear job: turn clicks
+// and keys into game actions (pick a tool, pick a seed, use the tool on a
+// bed, sell, end the day, mute, restart). Hit-testing uses the same layout
+// constants render.js paints with, so a click lands where the eye expects.
 
-import { CROPS, GRID_COLS, GRID_ROWS } from './config.js';
 import {
-  buySeed, endDay, harvestPlot, newGame, plantSeed, plotAt, sellBasket,
-  shovelPlot, waterPlot,
-} from './state.js';
-import {
-  endDayButtonRect, muteButtonRect, plotRect, seedRowRect,
-  sellButtonRect, toolButtonRect,
-} from './render.js';
+  CANVAS_W, CANVAS_H, TOP_H, LEFT_W, RIGHT_W, BOTTOM_H,
+  GARDEN_X, GARDEN_Y, GARDEN_W, GARDEN_H, COLS, ROWS,
+  CROP_IDS, TOOLS,
+} from './config.js';
+import { applyTool, sellAll, endDay, newGame } from './state.js';
 import { sfx, setMuted } from './audio.js';
 
-function inside(r, x, y) {
-  return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+function inRect(x, y, rx, ry, rw, rh) {
+  return x >= rx && x < rx + rw && y >= ry && y < ry + rh;
 }
 
-function plotAtPoint(state, x, y) {
-  for (let row = 0; row < GRID_ROWS; row++) {
-    for (let col = 0; col < GRID_COLS; col++) {
-      if (inside(plotRect(col, row), x, y)) return { col, row };
-    }
+// Which garden bed (0-11) sits under the point, or -1.
+export function plotAtPoint(x, y) {
+  if (!inRect(x, y, GARDEN_X, GARDEN_Y, GARDEN_W, GARDEN_H)) return -1;
+  const cellW = GARDEN_W / COLS;
+  const cellH = GARDEN_H / ROWS;
+  const col = Math.floor((x - GARDEN_X) / cellW);
+  const row = Math.floor((y - GARDEN_Y) / cellH);
+  if (col < 0 || col >= COLS || row < 0 || row >= ROWS) return -1;
+  return row * COLS + col;
+}
+
+// Which tool button (by id) sits under the point, or null.
+function toolAtPoint(x, y) {
+  if (x < 12 || x > LEFT_W - 12) return null;
+  let ty = TOP_H + 36;
+  for (const tool of TOOLS) {
+    if (inRect(x, y, 12, ty, LEFT_W - 24, 42)) return tool.id;
+    ty += 50;
   }
   return null;
 }
 
-// Apply the currently held tool to one bed. Returns true when the
-// action happened, so the caller knows which sound to play.
-export function useToolAt(state, col, row) {
-  if (state.tool === 'can') return waterPlot(state, col, row);
-  if (state.tool === 'hand') return harvestPlot(state, col, row);
-  if (state.tool === 'shovel') return shovelPlot(state, col, row);
-  if (state.tool.startsWith('seed:')) return plantSeed(state, col, row);
-  return false;
-}
-
-export function clickAt(state, x, y) {
-  if (inside(muteButtonRect(), x, y)) {
-    state.muted = !state.muted;
-    setMuted(state.muted);
-    return 'click';
-  }
-  if (state.screen === 'title') {
-    state.screen = 'play';
-    sfx.click();
-    return 'click';
-  }
-  if (state.screen === 'won' || state.screen === 'lost') {
-    return 'restart';
-  }
-  if (inside(endDayButtonRect(), x, y)) {
-    endDay(state);
-    return state.screen === 'play' ? 'day' : (state.screen === 'won' ? 'win' : 'lose');
-  }
-  if (inside(sellButtonRect(), x, y)) {
-    const sold = sellBasket(state);
-    return sold > 0 ? 'coin' : 'error';
-  }
-  const toolIds = ['can', 'hand', 'shovel'];
-  for (let i = 0; i < toolIds.length; i++) {
-    if (inside(toolButtonRect(i), x, y)) {
-      state.tool = toolIds[i];
-      sfx.click();
-      return 'click';
-    }
-  }
-  for (let i = 0; i < CROPS.length; i++) {
-    if (inside(seedRowRect(i), x, y)) {
-      const crop = CROPS[i];
-      if (state.tool === `seed:${crop.id}`) {
-        // Clicking the seed you already hold buys one more.
-        return buySeed(state, crop.id) ? 'buy' : 'error';
-      }
-      state.tool = `seed:${crop.id}`;
-      sfx.click();
-      return 'click';
-    }
-  }
-  const bed = plotAtPoint(state, x, y);
-  if (bed) {
-    state.cursor = bed;
-    const ok = useToolAt(state, bed.col, bed.row);
-    if (!ok) return 'error';
-    if (state.tool === 'can') return 'water';
-    if (state.tool === 'hand') return 'harvest';
-    if (state.tool === 'shovel') return 'click';
-    return 'plant';
+// Which seed row (crop id) sits under the point, or null.
+function seedAtPoint(x, y) {
+  if (x < 12 || x > LEFT_W - 12) return null;
+  let sy = TOP_H + 36 + TOOLS.length * 50 + 6 + 10;
+  for (const id of CROP_IDS) {
+    if (inRect(x, y, 12, sy, LEFT_W - 24, 40)) return id;
+    sy += 46;
   }
   return null;
 }
 
-export function keyDown(state, key) {
-  const k = key.toLowerCase();
-  if (state.screen === 'title') {
-    if (k === 'enter' || k === ' ') { state.screen = 'play'; return 'click'; }
-    return null;
-  }
-  if (state.screen === 'won' || state.screen === 'lost') {
-    if (k === 'r' || k === 'enter' || k === ' ') return 'restart';
-    return null;
-  }
-  if (k === 'm') {
-    state.muted = !state.muted;
-    setMuted(state.muted);
-    return 'click';
-  }
-  if (k === 'n') {
-    endDay(state);
-    return state.screen === 'play' ? 'day' : (state.screen === 'won' ? 'win' : 'lose');
-  }
-  if (k === 'c') { state.tool = 'can'; return 'click'; }
-  if (k === 'h') { state.tool = 'hand'; return 'click'; }
-  if (k === 'x') { state.tool = 'shovel'; return 'click'; }
-  const crop = CROPS.find((c) => c.key === k);
-  if (crop) { state.tool = `seed:${crop.id}`; return 'click'; }
-  const cur = { ...state.cursor };
-  if (k === 'arrowleft' || k === 'a') cur.col = Math.max(0, cur.col - 1);
-  else if (k === 'arrowright' || k === 'd') cur.col = Math.min(GRID_COLS - 1, cur.col + 1);
-  else if (k === 'arrowup' || k === 'w') cur.row = Math.max(0, cur.row - 1);
-  else if (k === 'arrowdown' || k === 's') cur.row = Math.min(GRID_ROWS - 1, cur.row + 1);
-  else if (k === 'enter' || k === ' ') {
-    const ok = useToolAt(state, cur.col, cur.row);
-    if (!ok) return 'error';
-    if (state.tool === 'can') return 'water';
-    if (state.tool === 'hand') return 'harvest';
-    if (state.tool === 'shovel') return 'click';
-    return 'plant';
-  } else return null;
-  state.cursor = cur;
-  return 'click';
-}
+export function attachInput(canvas, state, onAction) {
+  const toLocal = (event) => {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = CANVAS_W / rect.width;
+    const scaleY = CANVAS_H / rect.height;
+    return {
+      x: (event.clientX - rect.left) * scaleX,
+      y: (event.clientY - rect.top) * scaleY,
+    };
+  };
 
-export function moveMouse(state, x, y) {
-  state.mouse = { x, y };
-  state.hover = plotAtPoint(state, x, y);
-}
+  canvas.addEventListener('mousemove', (event) => {
+    const p = toLocal(event);
+    state.mouse = p;
+    state.selected = plotAtPoint(p.x, p.y);
+  });
 
-export function restartGame() {
-  return newGame();
+  canvas.addEventListener('click', (event) => {
+    const p = toLocal(event);
+    state.mouse = p;
+    if (state.screen === 'title') {
+      state.screen = 'play';
+      sfx.day();
+      onAction();
+      return;
+    }
+    if (state.screen === 'gameover') return;
+    // Mute button, top-right of the top bar.
+    if (inRect(p.x, p.y, 1200, 12, 64, 40)) {
+      state.muted = !state.muted;
+      setMuted(state.muted);
+      onAction();
+      return;
+    }
+    // Sell-all button, right panel.
+    const sellY = TOP_H + 36 + CROP_IDS.length * 36 + 6;
+    if (inRect(p.x, p.y, CANVAS_W - RIGHT_W + 12, sellY, RIGHT_W - 24, 44)) {
+      const err = sellAll(state);
+      if (err) { state.message = err; sfx.error(); } else sfx.coin();
+      onAction();
+      return;
+    }
+    // End Day button, bottom of the right panel.
+    const endY = CANVAS_H - BOTTOM_H - 56;
+    if (inRect(p.x, p.y, CANVAS_W - RIGHT_W + 12, endY, RIGHT_W - 24, 44)) {
+      endDay(state);
+      sfx.day();
+      onAction();
+      return;
+    }
+    const tool = toolAtPoint(p.x, p.y);
+    if (tool) {
+      state.tool = tool;
+      sfx.click();
+      onAction();
+      return;
+    }
+    const seed = seedAtPoint(p.x, p.y);
+    if (seed) {
+      state.seedChoice = seed;
+      state.tool = 'seed';
+      sfx.click();
+      onAction();
+      return;
+    }
+    const plot = plotAtPoint(p.x, p.y);
+    if (plot >= 0) {
+      const err = applyTool(state, plot);
+      if (err) { state.message = err; sfx.error(); }
+      else if (state.tool === 'can') sfx.water();
+      else if (state.tool === 'basket') sfx.harvest();
+      else if (state.tool === 'seed') sfx.plant();
+      else if (state.tool === 'trowel') sfx.till();
+      else sfx.click();
+      onAction();
+      return;
+    }
+  });
+
+  window.addEventListener('keydown', (event) => {
+    const key = event.key.toLowerCase();
+    if (state.screen === 'title' && (key === 'enter' || key === ' ')) {
+      state.screen = 'play';
+      sfx.day();
+      onAction();
+      return;
+    }
+    if (state.screen === 'gameover' && key === 'r') {
+      const fresh = newGame(state.seed);
+      Object.assign(state, fresh);
+      state.screen = 'play';
+      onAction();
+      return;
+    }
+    if (state.screen !== 'play') return;
+    const tool = TOOLS.find((t) => t.key === key);
+    if (tool) {
+      state.tool = tool.id;
+      sfx.click();
+      onAction();
+      return;
+    }
+    if (key === 'enter') {
+      endDay(state);
+      sfx.day();
+      onAction();
+      return;
+    }
+    if (key === 'm') {
+      state.muted = !state.muted;
+      setMuted(state.muted);
+      onAction();
+    }
+  });
 }

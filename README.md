@@ -4,14 +4,15 @@
 [![rank](https://make.fun/badge/best-gardening-game-20261201-2200/Dikac17/sunpatch-garden/rank.svg)](https://make.fun/bounty/best-gardening-game-20261201-2200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-gardening-game-20261201-2200)
 [![reward](https://make.fun/badge/best-gardening-game-20261201-2200/Dikac17/sunpatch-garden/reward.svg)](https://make.fun/bounty/best-gardening-game-20261201-2200?utm_source=github&utm_medium=readme&utm_campaign=best-gardening-game-20261201-2200)
 
-Sunpatch Garden is a complete gardening game that runs in a desktop browser from static files: plant seeds in twelve beds, water them with the watering can, watch seven crops grow through four seasons on the season calendar, harvest ripe produce into your basket, sell it for coins, and earn 750 coins before Winter ends. Keyboard and mouse, no network, original art and sounds drawn and synthesised in code.
+Sunpatch Garden — a complete gardening game that runs offline in your desktop browser. Till twelve beds, plant five crops that pay off on different schedules, keep the soil watered, harvest the ripe ones and sell them at a market whose prices drift with the seasons. Spring loves Moonberries, autumn loves Pumpkins — plant for the season, not just for today. Earn 500 coins before Day 40.
 
 ## Run it
 
 ```sh
 node serve.ts
-# then open http://localhost:8080
 ```
+
+Then open http://localhost:8080 in a desktop browser. Mouse and keyboard: keys 1–5 switch tools, click a bed to use the tool, Enter ends the day, M mutes the sound.
 
 ---
 
